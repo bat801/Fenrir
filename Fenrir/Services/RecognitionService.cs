@@ -4,11 +4,14 @@ using NAudio.Wave;
 
 namespace Fenrir.Core.Services;
 
-public class RecognitionService
+public class RecognitionService : IAsyncDisposable
 {
     private readonly string _pythonScriptPath;
     private readonly string _pythonExe;
+    private readonly string _workerScriptPath;
+    private readonly object _workerLock = new object();
 
+    private PersistentWhisperWorker? _worker;
     private bool _isRecording = false;
     private readonly object _recordLock = new object();
 
@@ -16,6 +19,9 @@ public class RecognitionService
     {
         _pythonScriptPath = pythonScriptPath;
         _pythonExe = ResolvePythonExecutable();
+        _workerScriptPath = Path.Combine(
+            Path.GetDirectoryName(pythonScriptPath) ?? string.Empty,
+            "worker.py");
     }
 
     internal static string ResolvePythonExecutable()
@@ -320,6 +326,40 @@ public class RecognitionService
 
     private async Task<string> TranscribeAsync(string wavPath, CancellationToken ct)
     {
+        string? workerText = await TryTranscribeWithWorkerAsync(wavPath, ct);
+
+        if (workerText is not null)
+            return workerText;
+
+        return await TranscribeOneShotAsync(wavPath, ct);
+    }
+
+    private async Task<string?> TryTranscribeWithWorkerAsync(
+        string wavPath,
+        CancellationToken ct)
+    {
+        if (!File.Exists(_workerScriptPath))
+            return null;
+
+        PersistentWhisperWorker worker;
+
+        lock (_workerLock)
+        {
+            _worker ??= new PersistentWhisperWorker(
+                _pythonExe,
+                _workerScriptPath,
+                ConfigurePythonEnvironment);
+
+            worker = _worker;
+        }
+
+        return await worker.TryTranscribeAsync(wavPath, ct);
+    }
+
+    private async Task<string> TranscribeOneShotAsync(
+        string wavPath,
+        CancellationToken ct)
+    {
         var psi = new ProcessStartInfo
         {
             FileName = _pythonExe,
@@ -332,11 +372,7 @@ public class RecognitionService
             StandardErrorEncoding = System.Text.Encoding.UTF8
         };
 
-        string? modelCache = GetModelCacheDirectory();
-        if (modelCache != null && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HF_HOME")))
-            psi.Environment["HF_HOME"] = modelCache;
-
-        psi.Environment["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1";
+        ConfigurePythonEnvironment(psi);
 
         using var process = Process.Start(psi);
         if (process == null) return string.Empty;
@@ -360,6 +396,33 @@ public class RecognitionService
         }
 
         return (await outputTask).Trim();
+    }
+
+    private static void ConfigurePythonEnvironment(ProcessStartInfo psi)
+    {
+        string? modelCache = GetModelCacheDirectory();
+
+        if (modelCache != null &&
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HF_HOME")))
+        {
+            psi.Environment["HF_HOME"] = modelCache;
+        }
+
+        psi.Environment["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        PersistentWhisperWorker? worker;
+
+        lock (_workerLock)
+        {
+            worker = _worker;
+            _worker = null;
+        }
+
+        if (worker is not null)
+            await worker.DisposeAsync();
     }
 
     private static string? GetModelCacheDirectory()

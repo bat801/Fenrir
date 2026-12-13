@@ -6,16 +6,8 @@ namespace Fenrir.Tests;
 
 public sealed class IntentRouterTests
 {
-    private static IReadOnlyList<ISkill> CreateSkills() => new ISkill[]
-    {
-        new TimeSkill(),
-        new SystemSkill(),
-        new CalculatorSkill(),
-        new BrowserSkill(),
-        new CleanupSkill(),
-        new AmdCacheSkill(),
-        new DeepCleanSkill()
-    };
+    private static IReadOnlyList<ISkill> CreateSkills()
+        => SkillCatalog.CreateDefault();
 
     private static string? RouteName(string input)
     {
@@ -40,6 +32,9 @@ public sealed class IntentRouterTests
     [InlineData("сделай, пожалуйста, генеральную уборку", "deep-clean")]
     [InlineData("не выключай компьютер", null)]
     [InlineData("выключи компьютер", "system")]
+    [InlineData("отмени выключение", "system")]
+    [InlineData("отмена перезагрузки", "system")]
+    [InlineData("не отменяй выключение", null)]
     [InlineData("открой хром", "browser")]
     public void Route_SelectsExpectedSkill(string input, string? expected)
     {
@@ -126,6 +121,9 @@ public sealed class IntentRouterTests
         Assert.False(skill.CanHandle("включи персонажа"));
         Assert.False(skill.CanHandle("не выключай компьютер"));
         Assert.False(skill.CanHandle("не выключи компьютер"));
+        Assert.True(skill.CanHandle("отмени выключение"));
+        Assert.True(skill.CanHandle("отмена перезагрузки"));
+        Assert.False(skill.CanHandle("не отменяй выключение"));
     }
 
     [Fact]

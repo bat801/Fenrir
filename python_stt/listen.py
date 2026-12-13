@@ -11,7 +11,7 @@ from faster_whisper import WhisperModel
 sys.stdout.reconfigure(encoding='utf-8')
 sys.stderr.reconfigure(encoding='utf-8')
 
-MODEL_SIZE = "small"
+MODEL_SIZE = os.environ.get("FENRIR_WHISPER_MODEL", "small")
 
 def main():
     if len(sys.argv) < 2:

@@ -297,7 +297,6 @@ ServiceFabricBackup/
 
 # Microsoft Fakes
 FakesAssemblies/
-ython_stt/models/
 # GhostDoc plugin setting file
 *.GhostDoc.xml
 

@@ -2,7 +2,7 @@
 
 namespace Fenrir.Core.Services;
 
-public class SpeechService
+public class SpeechService : ISpeechService
 {
     private readonly SpeechSynthesizer _synth;
 

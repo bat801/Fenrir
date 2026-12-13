@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version tag, for example v0.1.2"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $tag = "${{ inputs.version }}"
+          }
+
+          if (-not $tag.StartsWith("v")) {
+            $tag = "v$tag"
+          }
+
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "number=$($tag.TrimStart('v'))" >> $env:GITHUB_OUTPUT
+
+      - name: Test
+        run: dotnet test Fenrir.sln -c Release
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          $output = "publish/Fenrir-${{ steps.version.outputs.tag }}-win-x64"
+
+          dotnet publish Fenrir/Fenrir.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained false `
+            -o $output
+
+          Copy-Item LICENSE "$output/LICENSE.txt"
+          Copy-Item README.md "$output/README.txt"
+
+      - name: Archive
+        shell: pwsh
+        run: |
+          $output = "publish/Fenrir-${{ steps.version.outputs.tag }}-win-x64"
+          $archive = "$output.zip"
+
+          Compress-Archive -Path "$output/*" -DestinationPath $archive
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Fenrir ${{ steps.version.outputs.number }}
+          files: publish/Fenrir-${{ steps.version.outputs.tag }}-win-x64.zip
+          generate_release_notes: true
+          draft: false
+          prerelease: false

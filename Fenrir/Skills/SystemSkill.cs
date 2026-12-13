@@ -11,6 +11,7 @@ public class SystemSkill : ISkill
     {
         Shutdown,
         Restart,
+        CancelShutdown,
         Sleep,
         Lock,
         VolumeUp,
@@ -26,6 +27,13 @@ public class SystemSkill : ISkill
 
     public IReadOnlyList<SkillTrigger> Triggers { get; } = new[]
     {
+        new SkillTrigger("отмени выключение", priority: 40),
+        new SkillTrigger("отмена выключения", priority: 40),
+        new SkillTrigger("отмени перезагрузку", priority: 40),
+        new SkillTrigger("отмена перезагрузки", priority: 40),
+        new SkillTrigger("отмени шатдаун", priority: 40),
+        new SkillTrigger("отмени shutdown", priority: 40),
+
         new SkillTrigger("громче", priority: 20),
         new SkillTrigger("громкость выше", priority: 20),
         new SkillTrigger("сделай громче", priority: 20),
@@ -88,6 +96,7 @@ public class SystemSkill : ISkill
         {
             SystemAction.Shutdown => Shutdown("/s", "Выключаю компьютер..."),
             SystemAction.Restart => Shutdown("/r", "Перезагружаю компьютер..."),
+            SystemAction.CancelShutdown => CancelScheduledShutdown(),
             SystemAction.Sleep => Hibernate(),
             SystemAction.Lock => LockWorkstation(),
             SystemAction.VolumeUp => ChangeVolume(10),
@@ -108,6 +117,9 @@ public class SystemSkill : ISkill
 
         if (IsNegated(tokens))
             return null;
+
+        if (IsCancelShutdown(tokens))
+            return SystemAction.CancelShutdown;
 
         if (TokenMatcher.Contains(tokens, "выключи", "компьютер") ||
             TokenMatcher.Contains(tokens, "выключи", "пк") ||
@@ -182,6 +194,22 @@ public class SystemSkill : ISkill
         return null;
     }
 
+    private static bool IsCancelShutdown(IReadOnlyList<string> tokens)
+    {
+        bool hasCancel = TokenMatcher.ContainsAny(
+            tokens,
+            "отмени", "отмените", "отмена", "отменить");
+
+        if (!hasCancel)
+            return false;
+
+        return TokenMatcher.ContainsAny(
+            tokens,
+            "выключение", "выключения",
+            "перезагрузку", "перезагрузки",
+            "шатдаун", "shutdown");
+    }
+
     private static bool IsNegated(IReadOnlyList<string> tokens)
     {
         if (TokenMatcher.Contains(tokens, "не", "надо") ||
@@ -200,6 +228,7 @@ public class SystemSkill : ISkill
 
             if (TokenMatcher.MatchesToken(next, "выключ*") ||
                 TokenMatcher.MatchesToken(next, "перезагруз*") ||
+                TokenMatcher.MatchesToken(next, "отмен*") ||
                 TokenMatcher.MatchesToken(next, "заблокируй*") ||
                 TokenMatcher.MatchesToken(next, "блокировк*") ||
                 TokenMatcher.MatchesToken(next, "усыпи*") ||
@@ -253,11 +282,25 @@ public class SystemSkill : ISkill
         try
         {
             Process.Start("shutdown", $"{flag} /t 10"); // 10 секунд, чтобы успеть отменить
-            return Task.FromResult(CommandResult.Ok($"{message} (через 10 секунд)"));
+            return Task.FromResult(CommandResult.Ok(
+                $"{message} (через 10 секунд). Скажите «отмени выключение», чтобы отменить."));
         }
         catch (Exception ex)
         {
             return Task.FromResult(CommandResult.Fail($"Ошибка: {ex.Message}"));
+        }
+    }
+
+    private Task<CommandResult> CancelScheduledShutdown()
+    {
+        try
+        {
+            Process.Start("shutdown", "/a");
+            return Task.FromResult(CommandResult.Ok("Отменил запланированное выключение."));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult(CommandResult.Fail($"Не удалось отменить: {ex.Message}"));
         }
     }
 

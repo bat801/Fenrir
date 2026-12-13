@@ -1,5 +1,7 @@
 # 🐺 Fenrir
 
+[![CI](https://github.com/bat801/Fenrir/actions/workflows/ci.yml/badge.svg)](https://github.com/bat801/Fenrir/actions/workflows/ci.yml)
+
 Voice-controlled personal assistant for Windows — inspired by J.A.R.V.I.S.
 
 ## ✨ What it does
@@ -20,7 +22,7 @@ Voice-controlled personal assistant for Windows — inspired by J.A.R.V.I.S.
 | Component | Technology |
 |-----------|------------|
 | Core | C# .NET 8 |
-| Voice recognition | Python + faster-whisper (small) |
+| Voice recognition | Python + faster-whisper (small, persistent worker) |
 | Speech synthesis | System.Speech |
 | Audio capture | NAudio |
 | Hotkey detection | Win32 API |
@@ -35,7 +37,9 @@ Voice-controlled personal assistant for Windows — inspired by J.A.R.V.I.S.
    Or install globally: `pip install -r python_stt/requirements.txt`
 3. Build and run `Fenrir.sln` (or launch `Fenrir.exe` from a release folder)
 4. For system commands (Task Manager, shutdown) run Fenrir as administrator
-5. On the first voice request Whisper downloads the model to `%LOCALAPPDATA%\Fenrir\cache` (~500 MB)
+5. On the first voice request Whisper downloads the model to `%LOCALAPPDATA%\Fenrir\cache` (~500 MB).
+   The model is then kept in memory by a persistent worker, so later commands start faster.
+   Set `FENRIR_WHISPER_MODEL` (`tiny`, `base`, `small`, `medium`) to trade speed for accuracy.
 
 To check which paths and Python interpreter are used, run:
 ```bat
@@ -56,6 +60,15 @@ Fenrir uses a deterministic two-stage router:
 
 This prevents false matches such as «персона» triggering sleep mode or «очисти кэш браузера» cleaning the AMD shader cache.
 Say «что ты умеешь» to list the available skills and example phrases.
+
+## 🗣 Everyday commands
+
+| Phrase | Action |
+|--------|--------|
+| «что ты умеешь», «помощь» | List available skills |
+| «выход», «выйти», «exit» | Quit |
+| «список голосов» | List installed TTS voices |
+| «отмени выключение», «отмена перезагрузки» | Cancel a scheduled shutdown or restart |
 
 ## 🧹 Cleanup commands
 
