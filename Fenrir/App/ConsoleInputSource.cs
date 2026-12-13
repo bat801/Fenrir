@@ -1,4 +1,5 @@
 using Fenrir.Core.Services;
+using Fenrir.Core.WakeWord;
 
 namespace Fenrir.Core.App;
 
@@ -8,12 +9,17 @@ namespace Fenrir.Core.App;
 /// </summary>
 public sealed class ConsoleInputSource : IInputSource
 {
-    private readonly RecognitionService _recognition;
+    private readonly Func<CancellationToken, Task<string>> _voiceInput;
 
-    public ConsoleInputSource(RecognitionService recognition)
+    public ConsoleInputSource(
+        RecognitionService recognition,
+        WakeWordService? wakeWord = null)
     {
         ArgumentNullException.ThrowIfNull(recognition);
-        _recognition = recognition;
+
+        _voiceInput = wakeWord is { IsAvailable: true }
+            ? wakeWord.WaitForCommandAsync
+            : recognition.ListenAsync;
     }
 
     public async Task<string> ReadAsync(CancellationToken cancellationToken = default)
@@ -30,7 +36,7 @@ public sealed class ConsoleInputSource : IInputSource
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
         var keyboardTask = Task.Run(() => ReadKeyboard(cts.Token), cts.Token);
-        var voiceTask = _recognition.ListenAsync(cts.Token);
+        var voiceTask = _voiceInput(cts.Token);
         Task completedTask = await Task.WhenAny(keyboardTask, voiceTask);
 
         string input;

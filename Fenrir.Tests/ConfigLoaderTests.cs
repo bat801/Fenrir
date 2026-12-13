@@ -213,6 +213,51 @@ public sealed class ConfigLoaderTests : IDisposable
     }
 
     [Fact]
+    public void Load_WakeWordOverrides_AreNormalized()
+    {
+        string path = WriteConfig(
+            """
+            {
+              "wakeWord": {
+                "enabled": false,
+                "modelDirectory": "models",
+                "phrases": ["Фенрир", "фенрир", "Хей, Фенрир", " "],
+                "commandSilenceMilliseconds": 100,
+                "commandMaxSeconds": 999,
+                "cooldownSeconds": -1,
+                "silenceThresholdPercent": 99
+              }
+            }
+            """);
+
+        ConfigLoadResult result = ConfigLoader.Load(new[] { "--config", path });
+
+        Assert.False(result.Config.WakeWord.Enabled);
+        Assert.True(Path.IsPathRooted(result.Config.WakeWord.ModelDirectory));
+        Assert.Equal(
+            new[] { "фенрир", "хей фенрир" },
+            result.Config.WakeWord.Phrases);
+        Assert.Equal(300, result.Config.WakeWord.CommandSilenceMilliseconds);
+        Assert.Equal(60, result.Config.WakeWord.CommandMaxSeconds);
+        Assert.Equal(0, result.Config.WakeWord.CooldownSeconds);
+        Assert.Equal(50, result.Config.WakeWord.SilenceThresholdPercent);
+        Assert.Equal(4, result.Warnings.Count);
+    }
+
+    [Fact]
+    public void Load_MissingDefaultFile_IncludesWakeWordSection()
+    {
+        string path = Path.Combine(_directory, "wake", "config.json");
+
+        ConfigLoader.Load(Array.Empty<string>(), defaultPath: path);
+
+        string json = File.ReadAllText(path);
+        Assert.Contains("\"wakeWord\"", json);
+        Assert.Contains("\"фенрир\"", json);
+        Assert.Contains("\"commandSilenceMilliseconds\": 1200", json);
+    }
+
+    [Fact]
     public void Serialize_RoundTripsThroughLoader()
     {
         var config = new FenrirConfig

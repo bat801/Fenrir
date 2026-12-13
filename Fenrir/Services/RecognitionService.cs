@@ -329,6 +329,14 @@ public class RecognitionService : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Распознаёт готовый WAV-файл (используется wake word).
+    /// </summary>
+    public Task<string> TranscribeFileAsync(
+        string wavPath,
+        CancellationToken cancellationToken = default)
+        => TranscribeAsync(wavPath, cancellationToken);
+
     private async Task<string> TranscribeAsync(string wavPath, CancellationToken ct)
     {
         string? workerText = await TryTranscribeWithWorkerAsync(wavPath, ct);

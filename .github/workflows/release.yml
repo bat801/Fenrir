@@ -61,6 +61,22 @@ jobs:
           Copy-Item LICENSE "$output/LICENSE.txt"
           Copy-Item README.md "$output/README.txt"
 
+      - name: Install Vosk wake-word model
+        shell: pwsh
+        run: |
+          $output = "publish/Fenrir-${{ steps.version.outputs.tag }}-win-x64"
+          $model = "vosk-model-small-ru-0.22"
+          $archive = Join-Path $env:RUNNER_TEMP "$model.zip"
+
+          Invoke-WebRequest `
+            -Uri "https://alphacephei.com/vosk/models/$model.zip" `
+            -OutFile $archive
+
+          Expand-Archive `
+            -Path $archive `
+            -DestinationPath "$output/models" `
+            -Force
+
       - name: Archive
         shell: pwsh
         run: |

@@ -5,6 +5,7 @@ using Fenrir.Core.App;
 using Fenrir.Core.Configuration;
 using Fenrir.Core.Services;
 using Fenrir.Core.Skills;
+using Fenrir.Core.WakeWord;
 
 [assembly: SupportedOSPlatform("windows")]
 
@@ -21,6 +22,7 @@ var pythonScriptPath = Path.Combine(AppContext.BaseDirectory, "python_stt", "lis
 if (args.Contains("--diagnose", StringComparer.OrdinalIgnoreCase))
 {
     string pythonExe = RecognitionService.ResolvePythonExecutable(config.Recognition);
+    string wakeModel = WakeWordService.ResolveModelDirectory(config.WakeWord.ModelDirectory);
 
     Console.WriteLine($"⚙️ Config: {configResult.Path}");
     Console.WriteLine(
@@ -42,6 +44,11 @@ if (args.Contains("--diagnose", StringComparer.OrdinalIgnoreCase))
         $"♻️ Persistent worker: {config.Recognition.UsePersistentWorker} " +
         $"(startup {config.Recognition.StartupTimeoutSeconds} с, " +
         $"request {config.Recognition.RequestTimeoutSeconds} с)");
+    Console.WriteLine(
+        $"👂 Wake word: {config.WakeWord.Enabled} " +
+        $"({string.Join(", ", config.WakeWord.Phrases)})");
+    Console.WriteLine(
+        $"🧩 Vosk model: {wakeModel} (exists: {Directory.Exists(wakeModel)})");
     PrintPythonCheck(pythonExe);
     return;
 }
@@ -67,26 +74,81 @@ Console.WriteLine($"⚙️ Config: {configResult.Path}");
 Console.WriteLine($"🐍 Python script path: {pythonScriptPath}");
 Console.WriteLine($"📁 File exists: {File.Exists(pythonScriptPath)}");
 
-await using var recognition = new RecognitionService(pythonScriptPath, config.Recognition);
-var input = new ConsoleInputSource(recognition);
-var loop = new CommandLoop(skills, input, speech, Console.Out);
-
-speech.Speak("Фенрир запущен. Я готов к работе, сэр.");
-
-Console.WriteLine("\n🤖 Фенрир запущен. Напишите 'выход' для завершения.");
-Console.WriteLine("   Голос: зажмите Ctrl+Shift, говорите, отпустите — Fenrir выполнит команду.");
-Console.WriteLine("   Текст: просто напишите команду и нажмите Enter.");
-Console.WriteLine("   Команды: 'что ты умеешь' | 'очисти кэш амд' | 'генеральная уборка' | 'выход'\n");
-
 using var shutdown = new CancellationTokenSource();
 
-Console.CancelKeyPress += (_, eventArgs) =>
-{
-    eventArgs.Cancel = true;
-    shutdown.Cancel();
-};
+await using var recognition = new RecognitionService(pythonScriptPath, config.Recognition);
 
-await loop.RunAsync(shutdown.Token);
+WakeWordService? wakeWord = null;
+
+if (config.WakeWord.Enabled)
+{
+    wakeWord = new WakeWordService(config.WakeWord, recognition.TranscribeFileAsync);
+}
+
+// Приветствие не содержит «Фенрир», иначе wake word услышит сам себя.
+speech.SpeakSync("Я готов к работе, сэр.");
+
+if (wakeWord is not null)
+{
+    if (wakeWord.TryStart())
+    {
+        Console.WriteLine(
+            $"👂 Wake word: слушаю «{config.WakeWord.Phrases[0]}». " +
+            "Скажите слово, затем команду.");
+    }
+    else
+    {
+        Console.WriteLine($"⚠️ Wake word недоступен: {wakeWord.UnavailableReason}");
+        Console.WriteLine("   Использую Ctrl+Shift для голосового ввода.");
+        wakeWord.Dispose();
+        wakeWord = null;
+    }
+}
+else
+{
+    Console.WriteLine("ℹ️ Wake word отключён в config.json.");
+}
+
+var input = new ConsoleInputSource(recognition, wakeWord);
+var loop = new CommandLoop(skills, input, speech, Console.Out);
+
+string trayStatus = wakeWord is not null
+    ? $"Fenrir: слушаю «{config.WakeWord.Phrases[0]}»"
+    : "Fenrir: wake word выключен";
+
+using var tray = new TrayIcon(
+    configPath: configResult.Path,
+    status: trayStatus,
+    exit: shutdown.Cancel,
+    showConsole: ConsoleWindow.Show,
+    hideConsole: ConsoleWindow.Hide,
+    listen: wakeWord is not null ? wakeWord.TriggerListen : null);
+
+tray.Start();
+
+Console.WriteLine("\n🤖 Фенрир запущен. Напишите 'выход' для завершения.");
+if (wakeWord is not null)
+{
+    Console.WriteLine(
+        $"   Голос: скажите «{config.WakeWord.Phrases[0]}», затем команду.");
+}
+else
+{
+    Console.WriteLine("   Голос: зажмите Ctrl+Shift, говорите, отпустите — Fenrir выполнит команду.");
+}
+
+Console.WriteLine("   Текст: просто напишите команду и нажмите Enter.");
+Console.WriteLine("   Трей: иконка Fenrir в области уведомлений.");
+Console.WriteLine("   Команды: 'что ты умеешь' | 'очисти кэш амд' | 'генеральная уборка' | 'выход'\n");
+
+try
+{
+    await loop.RunAsync(shutdown.Token);
+}
+finally
+{
+    wakeWord?.Dispose();
+}
 
 static void PrintPythonCheck(string pythonExe)
 {

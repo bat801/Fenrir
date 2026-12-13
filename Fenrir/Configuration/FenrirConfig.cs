@@ -11,6 +11,8 @@ public sealed class FenrirConfig
     public SpeechConfig Speech { get; set; } = new();
 
     public SystemControlConfig System { get; set; } = new();
+
+    public WakeWordConfig WakeWord { get; set; } = new();
 }
 
 /// <summary>Настройки распознавания речи (Python + faster-whisper).</summary>
@@ -65,4 +67,40 @@ public sealed class SystemControlConfig
 
     /// <summary>Шаг изменения громкости в процентах (2–100).</summary>
     public int VolumeStepPercent { get; set; } = 10;
+}
+
+/// <summary>Настройки активации по слову «Фенрир» (Vosk + NAudio).</summary>
+public sealed class WakeWordConfig
+{
+    /// <summary>Включён ли постоянный слушатель wake word.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Каталог модели Vosk. По умолчанию
+    /// %LOCALAPPDATA%\Fenrir\models\vosk-model-small-ru-0.22.
+    /// </summary>
+    public string? ModelDirectory { get; set; }
+
+    /// <summary>Фразы активации, которые понимает Vosk.</summary>
+    public string[] Phrases { get; set; } =
+    {
+        "фенрир",
+        "фенрир проснись",
+        "хей фенрир",
+        "привет фенрир"
+    };
+
+    /// <summary>Тишина после речи, которая завершает запись команды.</summary>
+    public int CommandSilenceMilliseconds { get; set; } = 1200;
+
+    /// <summary>Максимальная длительность записи команды в секундах.</summary>
+    public int CommandMaxSeconds { get; set; } = 15;
+
+    /// <summary>Пауза после активации, чтобы не сработать повторно.</summary>
+    public int CooldownSeconds { get; set; } = 2;
+
+    /// <summary>
+    /// Порог звука в процентах RMS: ниже него буфер считается тишиной.
+    /// </summary>
+    public int SilenceThresholdPercent { get; set; } = 3;
 }

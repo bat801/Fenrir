@@ -1,5 +1,7 @@
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using Fenrir.Core.Routing;
 
 namespace Fenrir.Core.Configuration;
 
@@ -40,6 +42,14 @@ public static class ConfigLoader
         "distil-large-v2", "distil-large-v3"
     };
 
+    private static readonly string[] DefaultWakePhrases =
+    {
+        "фенрир",
+        "фенрир проснись",
+        "хей фенрир",
+        "привет фенрир"
+    };
+
     private static readonly JsonSerializerOptions ReadOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -50,7 +60,8 @@ public static class ConfigLoader
     private static readonly JsonSerializerOptions WriteOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = true
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     /// <summary>
@@ -127,10 +138,12 @@ public static class ConfigLoader
         config.Recognition ??= new RecognitionConfig();
         config.Speech ??= new SpeechConfig();
         config.System ??= new SystemControlConfig();
+        config.WakeWord ??= new WakeWordConfig();
 
         NormalizeRecognition(config.Recognition, warnings);
         NormalizeSpeech(config.Speech, warnings);
         NormalizeSystem(config.System, warnings);
+        NormalizeWakeWord(config.WakeWord, warnings);
     }
 
     private static void NormalizeRecognition(
@@ -186,6 +199,38 @@ public static class ConfigLoader
         config.VolumeStepPercent = Clamp(
             config.VolumeStepPercent, 2, 100,
             "system.volumeStepPercent", warnings);
+    }
+
+    private static void NormalizeWakeWord(
+        WakeWordConfig config,
+        List<string>? warnings)
+    {
+        config.Phrases = (config.Phrases ?? Array.Empty<string>())
+            .Select(TextNormalizer.Normalize)
+            .Where(phrase => phrase.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        if (config.Phrases.Length == 0)
+            config.Phrases = DefaultWakePhrases;
+
+        config.ModelDirectory = NormalizeDirectory(config.ModelDirectory, warnings);
+
+        config.CommandSilenceMilliseconds = Clamp(
+            config.CommandSilenceMilliseconds, 300, 5000,
+            "wakeWord.commandSilenceMilliseconds", warnings);
+
+        config.CommandMaxSeconds = Clamp(
+            config.CommandMaxSeconds, 3, 60,
+            "wakeWord.commandMaxSeconds", warnings);
+
+        config.CooldownSeconds = Clamp(
+            config.CooldownSeconds, 0, 30,
+            "wakeWord.cooldownSeconds", warnings);
+
+        config.SilenceThresholdPercent = Clamp(
+            config.SilenceThresholdPercent, 1, 50,
+            "wakeWord.silenceThresholdPercent", warnings);
     }
 
     private static string? NormalizeExistingFile(

@@ -6,9 +6,10 @@ Voice-controlled personal assistant for Windows — inspired by J.A.R.V.I.S.
 
 ## ✨ What it does
 
-- 🎤 **Voice input** — hold Ctrl+Shift and speak, powered by OpenAI Whisper
+- 🎤 **Voice input** — say «Фенрир» and then a command, or hold Ctrl+Shift to talk
 - 🔊 **Voice output** — responds in Russian via Windows TTS
 - ⌨️ **Text input** — works in parallel with voice
+- 🗂 **Tray icon** — status, settings and exit from the notification area
 - 🌐 Open browser (Yandex/Google)
 - 🧮 Calculate math expressions (including spoken numbers)
 - ⏰ Tell time and date
@@ -23,8 +24,10 @@ Voice-controlled personal assistant for Windows — inspired by J.A.R.V.I.S.
 |-----------|------------|
 | Core | C# .NET 8 |
 | Voice recognition | Python + faster-whisper (small, persistent worker) |
+| Wake word | Vosk + Russian small model |
 | Speech synthesis | System.Speech |
 | Audio capture | NAudio |
+| Tray icon | Windows Forms NotifyIcon |
 | Hotkey detection | Win32 API |
 
 ## 🚀 Quick start
@@ -37,7 +40,11 @@ Voice-controlled personal assistant for Windows — inspired by J.A.R.V.I.S.
    Or install globally: `pip install -r python_stt/requirements.txt`
 3. Build and run `Fenrir.sln` (or launch `Fenrir.exe` from a release folder)
 4. For system commands (Task Manager, shutdown) run Fenrir as administrator
-5. On the first voice request Whisper downloads the model to `%LOCALAPPDATA%\Fenrir\cache` (~500 MB).
+5. Install the Vosk wake-word model (the release package already includes it):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\setup-wake-word.ps1
+   ```
+6. On the first voice request Whisper downloads the model to `%LOCALAPPDATA%\Fenrir\cache` (~500 MB).
    The model is then kept in memory by a persistent worker, so later commands start faster.
    The model is configured in `config.json` (see below), which Fenrir creates on the first run.
 
@@ -83,6 +90,15 @@ and Fenrir prints a warning instead of failing to start.
   "system": {
     "shutdownDelaySeconds": 10,
     "volumeStepPercent": 10
+  },
+  "wakeWord": {
+    "enabled": true,
+    "modelDirectory": null,
+    "phrases": ["фенрир", "фенрир проснись", "хей фенрир", "привет фенрир"],
+    "commandSilenceMilliseconds": 1200,
+    "commandMaxSeconds": 15,
+    "cooldownSeconds": 2,
+    "silenceThresholdPercent": 3
   }
 }
 ```
@@ -100,6 +116,16 @@ and Fenrir prints a warning instead of failing to start.
 | `speech.volume` | `100` | Speech volume from `0` to `100` |
 | `system.shutdownDelaySeconds` | `10` | Delay before shutdown/restart (`0`–`600`) |
 | `system.volumeStepPercent` | `10` | Volume change per command (`2`–`100`) |
+| `wakeWord.enabled` | `true` | Listen for the wake word |
+| `wakeWord.modelDirectory` | auto | Vosk model directory; `null` searches next to the exe and in `%LOCALAPPDATA%` |
+| `wakeWord.phrases` | «фенрир»… | Activation phrases understood by Vosk |
+| `wakeWord.commandSilenceMilliseconds` | `1200` | Silence that ends command recording (`300`–`5000`) |
+| `wakeWord.commandMaxSeconds` | `15` | Maximum command length (`3`–`60`) |
+| `wakeWord.cooldownSeconds` | `2` | Pause before another activation (`0`–`30`) |
+| `wakeWord.silenceThresholdPercent` | `3` | RMS level treated as silence (`1`–`50`) |
+
+If the Vosk model is missing or the microphone is unavailable, Fenrir keeps working with
+Ctrl+Shift voice input and text commands, and prints a warning at startup.
 
 ## 🧭 Intent routing
 
@@ -115,10 +141,14 @@ Say «что ты умеешь» to list the available skills and example phrase
 
 | Phrase | Action |
 |--------|--------|
+| «Фенрир», «Хей, Фенрир» | Wake word: Fenrir beeps and records the next command |
 | «что ты умеешь», «помощь» | List available skills |
 | «выход», «выйти», «exit» | Quit |
 | «список голосов» | List installed TTS voices |
 | «отмени выключение», «отмена перезагрузки» | Cancel a scheduled shutdown or restart |
+
+The tray menu can trigger a command manually, show or hide the console, open `config.json`,
+and exit Fenrir. Double-clicking the icon restores the console window.
 
 ## 🧹 Cleanup commands
 
@@ -142,12 +172,12 @@ dotnet test
 
 ## 📋 Roadmap
 
-- [ ] Wake word activation ("Fenrir")
+- [x] Wake word activation ("Fenrir")
 - [ ] Weather & news skills
 - [ ] Notes & reminders
 - [ ] NLU intent classification
 - [ ] Local LLM integration
-- [ ] System tray icon
+- [x] System tray icon
 - [ ] Web settings dashboard
 
 ## 📄 License
