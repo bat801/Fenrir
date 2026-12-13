@@ -1,3 +1,5 @@
+using Fenrir.Core.Configuration;
+
 namespace Fenrir.Core.Skills;
 
 /// <summary>
@@ -5,10 +7,10 @@ namespace Fenrir.Core.Skills;
 /// </summary>
 public static class SkillCatalog
 {
-    public static IReadOnlyList<ISkill> CreateDefault() => new ISkill[]
+    public static IReadOnlyList<ISkill> CreateDefault(FenrirConfig? config = null) => new ISkill[]
     {
         new TimeSkill(),
-        new SystemSkill(),
+        new SystemSkill(config?.System),
         new CalculatorSkill(),
         new BrowserSkill(),
         new CleanupSkill(),

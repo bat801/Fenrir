@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 
 namespace Fenrir.Core.Services;
 
@@ -8,8 +8,8 @@ namespace Fenrir.Core.Services;
 /// </summary>
 internal sealed class PersistentWhisperWorker : IAsyncDisposable
 {
-    private static readonly TimeSpan ReadyTimeout = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(2);
+    private readonly TimeSpan _readyTimeout;
+    private readonly TimeSpan _requestTimeout;
 
     private readonly string _pythonExe;
     private readonly string _workerScriptPath;
@@ -23,11 +23,15 @@ internal sealed class PersistentWhisperWorker : IAsyncDisposable
     public PersistentWhisperWorker(
         string pythonExe,
         string workerScriptPath,
-        Action<ProcessStartInfo> configureEnvironment)
+        Action<ProcessStartInfo> configureEnvironment,
+        TimeSpan? readyTimeout = null,
+        TimeSpan? requestTimeout = null)
     {
         _pythonExe = pythonExe;
         _workerScriptPath = workerScriptPath;
         _configureEnvironment = configureEnvironment;
+        _readyTimeout = readyTimeout ?? TimeSpan.FromMinutes(5);
+        _requestTimeout = requestTimeout ?? TimeSpan.FromMinutes(2);
     }
 
     /// <summary>
@@ -62,7 +66,7 @@ internal sealed class PersistentWhisperWorker : IAsyncDisposable
 
             string? line = await ReadLineAsync(
                 process.StandardOutput,
-                RequestTimeout,
+                _requestTimeout,
                 cancellationToken);
 
             if (line is null)
@@ -137,7 +141,7 @@ internal sealed class PersistentWhisperWorker : IAsyncDisposable
 
         string? readyLine = await ReadLineAsync(
             process.StandardOutput,
-            ReadyTimeout,
+            _readyTimeout,
             cancellationToken);
 
         WhisperWorkerMessage? ready = WhisperWorkerProtocol.Parse(readyLine);

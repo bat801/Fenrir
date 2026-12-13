@@ -1,18 +1,23 @@
 ﻿using System.Speech.Synthesis;
+using Fenrir.Core.Configuration;
 
 namespace Fenrir.Core.Services;
 
 public class SpeechService : ISpeechService
 {
     private readonly SpeechSynthesizer _synth;
+    private readonly SpeechConfig _config;
 
-    public SpeechService()
+    public SpeechService(SpeechConfig? config = null)
     {
+        _config = config ?? new SpeechConfig();
         _synth = new SpeechSynthesizer();
         _synth.SetOutputToDefaultAudioDevice();
 
-        // Настраиваем русский голос
-        ConfigureRussianVoice();
+        ConfigureVoice();
+
+        _synth.Rate = Math.Clamp(_config.Rate, -10, 10);
+        _synth.Volume = Math.Clamp(_config.Volume, 0, 100);
     }
 
     /// <summary>
@@ -65,8 +70,26 @@ public class SpeechService : ISpeechService
         }
     }
 
-    private void ConfigureRussianVoice()
+    private void ConfigureVoice()
     {
+        if (!string.IsNullOrWhiteSpace(_config.Voice))
+        {
+            InstalledVoice? configured = _synth.GetInstalledVoices()
+                .FirstOrDefault(voice => voice.VoiceInfo.Name.Equals(
+                    _config.Voice,
+                    StringComparison.OrdinalIgnoreCase));
+
+            if (configured is not null)
+            {
+                _synth.SelectVoice(configured.VoiceInfo.Name);
+                Console.WriteLine($"🎤 Выбран голос: {configured.VoiceInfo.Name}");
+                return;
+            }
+
+            Console.WriteLine(
+                $"⚠️ Голос «{_config.Voice}» не найден. Ищу русский голос.");
+        }
+
         // Ищем русский голос
         var russianVoice = _synth.GetInstalledVoices()
             .FirstOrDefault(v => v.VoiceInfo.Culture.Name.StartsWith("ru"));

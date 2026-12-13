@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Fenrir.Core.Configuration;
 using NAudio.Wave;
 
 namespace Fenrir.Core.Services;
@@ -9,24 +10,28 @@ public class RecognitionService : IAsyncDisposable
     private readonly string _pythonScriptPath;
     private readonly string _pythonExe;
     private readonly string _workerScriptPath;
+    private readonly RecognitionConfig _config;
     private readonly object _workerLock = new object();
 
     private PersistentWhisperWorker? _worker;
     private bool _isRecording = false;
     private readonly object _recordLock = new object();
 
-    public RecognitionService(string pythonScriptPath)
+    public RecognitionService(
+        string pythonScriptPath,
+        RecognitionConfig? config = null)
     {
         _pythonScriptPath = pythonScriptPath;
-        _pythonExe = ResolvePythonExecutable();
+        _config = config ?? new RecognitionConfig();
+        _pythonExe = ResolvePythonExecutable(_config);
         _workerScriptPath = Path.Combine(
             Path.GetDirectoryName(pythonScriptPath) ?? string.Empty,
             "worker.py");
     }
 
-    internal static string ResolvePythonExecutable()
+    internal static string ResolvePythonExecutable(RecognitionConfig? config = null)
     {
-        string? configured = Environment.GetEnvironmentVariable("FENRIR_PYTHON");
+        string? configured = config?.PythonPath;
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
             return Path.GetFullPath(configured);
 
@@ -338,7 +343,7 @@ public class RecognitionService : IAsyncDisposable
         string wavPath,
         CancellationToken ct)
     {
-        if (!File.Exists(_workerScriptPath))
+        if (!_config.UsePersistentWorker || !File.Exists(_workerScriptPath))
             return null;
 
         PersistentWhisperWorker worker;
@@ -348,7 +353,9 @@ public class RecognitionService : IAsyncDisposable
             _worker ??= new PersistentWhisperWorker(
                 _pythonExe,
                 _workerScriptPath,
-                ConfigurePythonEnvironment);
+                ConfigurePythonEnvironment,
+                TimeSpan.FromSeconds(_config.StartupTimeoutSeconds),
+                TimeSpan.FromSeconds(_config.RequestTimeoutSeconds));
 
             worker = _worker;
         }
@@ -398,16 +405,14 @@ public class RecognitionService : IAsyncDisposable
         return (await outputTask).Trim();
     }
 
-    private static void ConfigurePythonEnvironment(ProcessStartInfo psi)
+    private void ConfigurePythonEnvironment(ProcessStartInfo psi)
     {
-        string? modelCache = GetModelCacheDirectory();
+        string? modelCache = ResolveModelCacheDirectory();
 
-        if (modelCache != null &&
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HF_HOME")))
-        {
+        if (modelCache != null)
             psi.Environment["HF_HOME"] = modelCache;
-        }
 
+        psi.Environment["FENRIR_WHISPER_MODEL"] = _config.Model;
         psi.Environment["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1";
     }
 
@@ -425,7 +430,28 @@ public class RecognitionService : IAsyncDisposable
             await worker.DisposeAsync();
     }
 
-    private static string? GetModelCacheDirectory()
+    private string? ResolveModelCacheDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(_config.CacheDirectory))
+        {
+            try
+            {
+                Directory.CreateDirectory(_config.CacheDirectory);
+                return _config.CacheDirectory;
+            }
+            catch (Exception ex) when (
+                ex is IOException or UnauthorizedAccessException or
+                ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                Console.WriteLine(
+                    $"⚠️ Не удалось использовать каталог кэша «{_config.CacheDirectory}»: {ex.Message}");
+            }
+        }
+
+        return GetDefaultModelCacheDirectory();
+    }
+
+    private static string? GetDefaultModelCacheDirectory()
     {
         try
         {

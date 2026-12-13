@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Fenrir.Core.Configuration;
 using Fenrir.Core.Models;
 using Fenrir.Core.Routing;
 
@@ -7,6 +8,13 @@ namespace Fenrir.Core.Skills;
 
 public class SystemSkill : ISkill
 {
+    private readonly SystemControlConfig _config;
+
+    public SystemSkill(SystemControlConfig? config = null)
+    {
+        _config = config ?? new SystemControlConfig();
+    }
+
     private enum SystemAction
     {
         Shutdown,
@@ -99,8 +107,8 @@ public class SystemSkill : ISkill
             SystemAction.CancelShutdown => CancelScheduledShutdown(),
             SystemAction.Sleep => Hibernate(),
             SystemAction.Lock => LockWorkstation(),
-            SystemAction.VolumeUp => ChangeVolume(10),
-            SystemAction.VolumeDown => ChangeVolume(-10),
+            SystemAction.VolumeUp => ChangeVolume(up: true),
+            SystemAction.VolumeDown => ChangeVolume(up: false),
             SystemAction.Mute => Mute(true),
             SystemAction.Unmute => Mute(false),
             SystemAction.TaskManager => OpenTaskManager(),
@@ -281,9 +289,12 @@ public class SystemSkill : ISkill
     {
         try
         {
-            Process.Start("shutdown", $"{flag} /t 10"); // 10 секунд, чтобы успеть отменить
+            int seconds = Math.Clamp(_config.ShutdownDelaySeconds, 0, 600);
+            Process.Start("shutdown", $"{flag} /t {seconds}"); // задержка, чтобы успеть отменить
+            string delay = seconds <= 0 ? "сразу" : $"через {seconds} с";
+
             return Task.FromResult(CommandResult.Ok(
-                $"{message} (через 10 секунд). Скажите «отмени выключение», чтобы отменить."));
+                $"{message} ({delay}). Скажите «отмени выключение», чтобы отменить."));
         }
         catch (Exception ex)
         {
@@ -333,16 +344,19 @@ public class SystemSkill : ISkill
         }
     }
 
-    private Task<CommandResult> ChangeVolume(int delta)
+    private Task<CommandResult> ChangeVolume(bool up)
     {
         try
         {
-            int presses = Math.Abs(delta) / 2;
-            if (presses == 0)
-                presses = 1;
+            // Одно нажатие мультимедийной клавиши — примерно 2% громкости.
+            int presses = Math.Max(
+                1,
+                (int)Math.Round(
+                    _config.VolumeStepPercent / 2.0,
+                    MidpointRounding.AwayFromZero));
 
-            byte keyCode = (byte)(delta > 0 ? 0xAF : 0xAE); // VK_VOLUME_UP / VK_VOLUME_DOWN
-            string direction = delta > 0 ? "громче" : "тише";
+            byte keyCode = (byte)(up ? 0xAF : 0xAE); // VK_VOLUME_UP / VK_VOLUME_DOWN
+            string direction = up ? "громче" : "тише";
 
             for (int i = 0; i < presses; i++)
             {

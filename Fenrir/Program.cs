@@ -2,6 +2,7 @@
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using Fenrir.Core.App;
+using Fenrir.Core.Configuration;
 using Fenrir.Core.Services;
 using Fenrir.Core.Skills;
 
@@ -9,21 +10,43 @@ using Fenrir.Core.Skills;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
+ConfigLoadResult configResult = ConfigLoader.Load(args);
+FenrirConfig config = configResult.Config;
+
+foreach (string warning in configResult.Warnings)
+    Console.WriteLine($"⚠️ {warning}");
+
 var pythonScriptPath = Path.Combine(AppContext.BaseDirectory, "python_stt", "listen.py");
 
 if (args.Contains("--diagnose", StringComparer.OrdinalIgnoreCase))
 {
-    string pythonExe = RecognitionService.ResolvePythonExecutable();
+    string pythonExe = RecognitionService.ResolvePythonExecutable(config.Recognition);
+
+    Console.WriteLine($"⚙️ Config: {configResult.Path}");
+    Console.WriteLine(
+        configResult.WasCreated
+            ? "   создан со значениями по умолчанию"
+            : "   активная конфигурация");
     Console.WriteLine($"📦 Exe: {Environment.ProcessPath}");
     Console.WriteLine($"📁 Base directory: {AppContext.BaseDirectory}");
     Console.WriteLine($"🐍 Python script: {pythonScriptPath}");
     Console.WriteLine($"📁 Script exists: {File.Exists(pythonScriptPath)}");
     Console.WriteLine($"🐍 Python: {pythonExe}");
+    Console.WriteLine($"🧠 Model: {config.Recognition.Model}");
+    Console.WriteLine(
+        $"💾 Cache: {config.Recognition.CacheDirectory ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Fenrir",
+            "cache")}");
+    Console.WriteLine(
+        $"♻️ Persistent worker: {config.Recognition.UsePersistentWorker} " +
+        $"(startup {config.Recognition.StartupTimeoutSeconds} с, " +
+        $"request {config.Recognition.RequestTimeoutSeconds} с)");
     PrintPythonCheck(pythonExe);
     return;
 }
 
-IReadOnlyList<ISkill> skills = SkillCatalog.CreateDefault();
+IReadOnlyList<ISkill> skills = SkillCatalog.CreateDefault(config);
 
 if (RouteDiagnostics.TryHandle(args, skills, Console.Out))
     return;
@@ -37,13 +60,14 @@ if (!isAdmin)
     Console.WriteLine("   Некоторые команды (диспетчер задач, выключение) могут не работать.\n");
 }
 
-var speech = new SpeechService();
+var speech = new SpeechService(config.Speech);
 
 Console.WriteLine($"📦 Exe: {Environment.ProcessPath}");
+Console.WriteLine($"⚙️ Config: {configResult.Path}");
 Console.WriteLine($"🐍 Python script path: {pythonScriptPath}");
 Console.WriteLine($"📁 File exists: {File.Exists(pythonScriptPath)}");
 
-await using var recognition = new RecognitionService(pythonScriptPath);
+await using var recognition = new RecognitionService(pythonScriptPath, config.Recognition);
 var input = new ConsoleInputSource(recognition);
 var loop = new CommandLoop(skills, input, speech, Console.Out);
 

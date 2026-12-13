@@ -39,9 +39,9 @@ Voice-controlled personal assistant for Windows — inspired by J.A.R.V.I.S.
 4. For system commands (Task Manager, shutdown) run Fenrir as administrator
 5. On the first voice request Whisper downloads the model to `%LOCALAPPDATA%\Fenrir\cache` (~500 MB).
    The model is then kept in memory by a persistent worker, so later commands start faster.
-   Set `FENRIR_WHISPER_MODEL` (`tiny`, `base`, `small`, `medium`) to trade speed for accuracy.
+   The model is configured in `config.json` (see below), which Fenrir creates on the first run.
 
-To check which paths and Python interpreter are used, run:
+To check which paths, interpreter and configuration are used, run:
 ```bat
 Fenrir.exe --diagnose
 ```
@@ -50,6 +50,56 @@ To inspect how a command is routed without starting voice input, run:
 ```bat
 Fenrir.exe --route "сделай, пожалуйста, генеральную уборку"
 ```
+
+## ⚙️ Configuration
+
+Fenrir stores its settings in JSON and replaces the old environment variables.
+The file is created automatically on the first run:
+
+| What | Where |
+|------|-------|
+| Default | `%APPDATA%\Fenrir\config.json` |
+| Custom file | `Fenrir.exe --config "D:\Fenrir\config.json"` |
+| Show active values | `Fenrir.exe --diagnose` |
+
+Comments, trailing commas and unknown fields are allowed. Out-of-range values are clamped,
+and Fenrir prints a warning instead of failing to start.
+
+```json
+{
+  "recognition": {
+    "pythonPath": null,
+    "model": "small",
+    "cacheDirectory": null,
+    "usePersistentWorker": true,
+    "startupTimeoutSeconds": 300,
+    "requestTimeoutSeconds": 120
+  },
+  "speech": {
+    "voice": null,
+    "rate": 0,
+    "volume": 100
+  },
+  "system": {
+    "shutdownDelaySeconds": 10,
+    "volumeStepPercent": 10
+  }
+}
+```
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `recognition.pythonPath` | auto | Path to `python.exe`; `null` enables auto-discovery |
+| `recognition.model` | `small` | Whisper model: `tiny`, `base`, `small`, `medium`, `large-v3` |
+| `recognition.cacheDirectory` | `%LOCALAPPDATA%\Fenrir\cache` | Where the model is cached |
+| `recognition.usePersistentWorker` | `true` | Keep the model loaded between commands |
+| `recognition.startupTimeoutSeconds` | `300` | Max wait for the worker to load the model |
+| `recognition.requestTimeoutSeconds` | `120` | Max wait for one worker transcription |
+| `speech.voice` | auto | Installed TTS voice name; `null` picks a Russian voice |
+| `speech.rate` | `0` | Speech rate from `-10` to `10` |
+| `speech.volume` | `100` | Speech volume from `0` to `100` |
+| `system.shutdownDelaySeconds` | `10` | Delay before shutdown/restart (`0`–`600`) |
+| `system.volumeStepPercent` | `10` | Volume change per command (`2`–`100`) |
 
 ## 🧭 Intent routing
 

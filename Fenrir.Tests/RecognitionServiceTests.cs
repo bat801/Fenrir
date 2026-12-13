@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using Fenrir.Core.Configuration;
 using Fenrir.Core.Services;
 
 namespace Fenrir.Tests;
@@ -31,6 +32,45 @@ public sealed class RecognitionServiceTests : IDisposable
         }
 
         Assert.True(File.Exists(_path));
+    }
+
+    [Fact]
+    public void ResolvePythonExecutable_UsesConfiguredPath()
+    {
+        string python = Path.Combine(
+            Path.GetTempPath(),
+            $"fenrir_python_{Guid.NewGuid():N}.exe");
+
+        File.WriteAllText(python, string.Empty);
+
+        try
+        {
+            var config = new RecognitionConfig { PythonPath = python };
+
+            Assert.Equal(
+                Path.GetFullPath(python),
+                RecognitionService.ResolvePythonExecutable(config));
+        }
+        finally
+        {
+            File.Delete(python);
+        }
+    }
+
+    [Fact]
+    public void ResolvePythonExecutable_MissingConfiguredPath_FallsBackToSearch()
+    {
+        var config = new RecognitionConfig
+        {
+            PythonPath = Path.Combine(
+                Path.GetTempPath(),
+                $"fenrir_missing_{Guid.NewGuid():N}.exe")
+        };
+
+        string resolved = RecognitionService.ResolvePythonExecutable(config);
+
+        Assert.False(string.IsNullOrWhiteSpace(resolved));
+        Assert.NotEqual(config.PythonPath, resolved);
     }
 
     public void Dispose()
