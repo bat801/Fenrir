@@ -3,7 +3,7 @@ using Fenrir.Core.Models;
 
 namespace Fenrir.Core.Services;
 
-public sealed class CleanupService
+public sealed class CleanupService : ICleanupService
 {
     private const int S_OK = 0;
     private const int S_FALSE = 1;

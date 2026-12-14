@@ -8,6 +8,18 @@ namespace Fenrir.Core.Skills;
 
 public sealed class CleanupSkill : ISkill
 {
+    private readonly ICleanupService _service;
+
+    public CleanupSkill()
+        : this(new CleanupService())
+    {
+    }
+
+    internal CleanupSkill(ICleanupService service)
+    {
+        _service = service;
+    }
+
     public string Name => "cleanup";
 
     public string Description => "Очистка корзины и временных файлов";
@@ -28,7 +40,7 @@ public sealed class CleanupSkill : ISkill
 
     public Task<CommandResult> ExecuteAsync(string command)
     {
-        var report = new CleanupService().Clean();
+        var report = _service.Clean();
 
         foreach (var warning in report.Warnings)
             Console.WriteLine($"⚠️ {warning}");
