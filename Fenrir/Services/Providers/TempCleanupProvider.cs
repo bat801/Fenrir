@@ -4,14 +4,14 @@ namespace Fenrir.Core.Services;
 
 public sealed class TempCleanupProvider : ICleanupProvider
 {
-    private readonly CleanupService _service;
+    private readonly ICleanupService _service;
 
     public TempCleanupProvider()
         : this(new CleanupService())
     {
     }
 
-    internal TempCleanupProvider(CleanupService service)
+    internal TempCleanupProvider(ICleanupService service)
     {
         _service = service;
     }

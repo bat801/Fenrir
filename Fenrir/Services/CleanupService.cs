@@ -1,37 +1,37 @@
-using System.Runtime.InteropServices;
 using Fenrir.Core.Models;
 
 namespace Fenrir.Core.Services;
 
 public sealed class CleanupService : ICleanupService
 {
-    private const int S_OK = 0;
-    private const int S_FALSE = 1;
-    private const uint SHERB_NOCONFIRMATION = 0x00000001;
-    private const uint SHERB_NOPROGRESSUI = 0x00000002;
-    private const uint SHERB_NOSOUND = 0x00000004;
+    private readonly IReadOnlyList<string> _tempRoots;
+    private readonly IRecycleBinCleaner _recycleBin;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct SHQUERYRBINFO
+    public CleanupService()
+        : this(GetTempRoots(), new WindowsRecycleBinCleaner())
     {
-        public int cbSize;
-        public long i64Size;
-        public long i64NumItems;
     }
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHEmptyRecycleBin(IntPtr hwnd, string? pszRootPath, uint dwFlags);
+    internal CleanupService(
+        IEnumerable<string> tempRoots,
+        IRecycleBinCleaner recycleBin)
+    {
+        ArgumentNullException.ThrowIfNull(tempRoots);
+        ArgumentNullException.ThrowIfNull(recycleBin);
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHQueryRecycleBin(string? pszRootPath, ref SHQUERYRBINFO pSHQueryRBInfo);
+        _tempRoots = tempRoots
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        _recycleBin = recycleBin;
+    }
 
     public CleanupReport Clean()
     {
         var report = new CleanupReport();
 
-        CleanRecycleBin(report);
+        ApplyRecycleBinResult(report);
 
-        foreach (var root in GetTempRoots())
+        foreach (var root in _tempRoots)
         {
             if (!TryValidateTempRoot(root, out var fullRoot))
             {
@@ -73,6 +73,23 @@ public sealed class CleanupService : ICleanupService
         return CleanupPathValidator.HasLeafName(fullPath, "Temp");
     }
 
+    private void ApplyRecycleBinResult(CleanupReport report)
+    {
+        RecycleBinCleanupResult result = _recycleBin.Clean();
+
+        if (!result.Cleared)
+        {
+            report.RecycleBinError = result.Error;
+            return;
+        }
+
+        report.RecycleBinCleared = true;
+        report.RecycleBinItems = result.Items;
+        report.RecycleBinBytes = result.Bytes;
+        report.DeletedFiles += (int)Math.Min(result.Items, int.MaxValue);
+        report.FreedBytes += result.Bytes;
+    }
+
     private static IEnumerable<string> GetTempRoots()
     {
         var roots = new List<string>();
@@ -86,47 +103,5 @@ public sealed class CleanupService : ICleanupService
             roots.Add(Path.Combine(localAppData, "Temp"));
 
         return roots.Distinct(StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static void CleanRecycleBin(CleanupReport report)
-    {
-        try
-        {
-            var info = new SHQUERYRBINFO { cbSize = Marshal.SizeOf<SHQUERYRBINFO>() };
-            int queryHr = SHQueryRecycleBin(null, ref info);
-            bool statsAvailable = queryHr == S_OK;
-
-            if (statsAvailable && info.i64NumItems == 0)
-            {
-                report.RecycleBinCleared = true;
-                return;
-            }
-
-            int hr = SHEmptyRecycleBin(
-                IntPtr.Zero,
-                null,
-                SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND);
-
-            if (hr == S_OK || hr == S_FALSE)
-            {
-                report.RecycleBinCleared = true;
-
-                if (hr == S_OK && statsAvailable)
-                {
-                    report.RecycleBinItems = info.i64NumItems;
-                    report.RecycleBinBytes = info.i64Size;
-                    report.DeletedFiles += (int)Math.Min(info.i64NumItems, int.MaxValue);
-                    report.FreedBytes += info.i64Size;
-                }
-            }
-            else
-            {
-                report.RecycleBinError = $"HRESULT 0x{hr:X8}";
-            }
-        }
-        catch (Exception ex)
-        {
-            report.RecycleBinError = ex.Message;
-        }
     }
 }
