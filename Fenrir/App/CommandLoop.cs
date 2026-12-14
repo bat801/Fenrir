@@ -46,24 +46,22 @@ public sealed class CommandLoop
     {
         while (!cancellationToken.IsCancellationRequested)
         {
-            string input;
-
             try
             {
-                input = await _input.ReadAsync(cancellationToken);
+                string input = await _input.ReadAsync(cancellationToken);
+
+                if (string.IsNullOrWhiteSpace(input))
+                    continue;
+
+                CommandLoopState state = await ProcessAsync(input, cancellationToken);
+
+                if (state == CommandLoopState.Exit)
+                    break;
             }
             catch (OperationCanceledException)
             {
                 break;
             }
-
-            if (string.IsNullOrWhiteSpace(input))
-                continue;
-
-            CommandLoopState state = await ProcessAsync(input, cancellationToken);
-
-            if (state == CommandLoopState.Exit)
-                break;
         }
     }
 
