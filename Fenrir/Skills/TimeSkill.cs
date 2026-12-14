@@ -44,7 +44,7 @@ public class TimeSkill : ISkill
                 "день", "дня", "дню", "днем", "дне",
                 "недел*"))
         {
-            string dateStr = now.ToString("D", Russian);
+            string dateStr = FormatLongDate(now);
             return Task.FromResult(CommandResult.Ok($"Сегодня {dateStr}"));
         }
 
@@ -55,8 +55,14 @@ public class TimeSkill : ISkill
         }
 
         // По умолчанию показываем и дату, и время.
-        string longDate = now.ToString("D", Russian);
         return Task.FromResult(CommandResult.Ok(
-            $"{now:HH:mm}, {longDate}"));
+            $"{now:HH:mm}, {FormatLongDate(now)}"));
     }
+
+    /// <summary>
+    /// Формат «понедельник, 14 декабря 2026 г.» с обычными пробелами:
+    /// CLDR в разных версиях ставит перед «г.» неразрывный пробел.
+    /// </summary>
+    private static string FormatLongDate(DateTime value)
+        => $"{value.ToString("dddd, d MMMM yyyy", Russian)} г.";
 }
