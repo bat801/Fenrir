@@ -1,17 +1,28 @@
-﻿using System.Speech.Synthesis;
+﻿using System.Text.RegularExpressions;
 using Fenrir.Core.Configuration;
 
 namespace Fenrir.Core.Services;
 
 public class SpeechService : ISpeechService
 {
-    private readonly SpeechSynthesizer _synth;
+    private readonly ISpeechSynthesizer _synth;
     private readonly SpeechConfig _config;
+    private readonly TextWriter _output;
 
     public SpeechService(SpeechConfig? config = null)
+        : this(config, new WindowsSpeechSynthesizer())
+    {
+    }
+
+    internal SpeechService(
+        SpeechConfig? config,
+        ISpeechSynthesizer synthesizer,
+        TextWriter? output = null)
     {
         _config = config ?? new SpeechConfig();
-        _synth = new SpeechSynthesizer();
+        _synth = synthesizer;
+        _output = output ?? Console.Out;
+
         _synth.SetOutputToDefaultAudioDevice();
 
         ConfigureVoice();
@@ -25,16 +36,11 @@ public class SpeechService : ISpeechService
     /// </summary>
     public void Speak(string text)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        string? cleanText = PrepareText(text);
+        if (cleanText is null)
             return;
 
-        // Убираем эмодзи, они не проговариваются
-        var cleanText = System.Text.RegularExpressions.Regex.Replace(text, @"[\p{So}\p{Cs}]", "");
-
-        if (string.IsNullOrWhiteSpace(cleanText))
-            return;
-
-        Console.WriteLine($"🔊 Fenrir: {cleanText}");
+        _output.WriteLine($"🔊 Fenrir: {cleanText}");
         _synth.SpeakAsyncCancelAll(); // Остановить предыдущую речь
         _synth.SpeakAsync(cleanText); // Начать новую
     }
@@ -44,15 +50,11 @@ public class SpeechService : ISpeechService
     /// </summary>
     public void SpeakSync(string text)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        string? cleanText = PrepareText(text);
+        if (cleanText is null)
             return;
 
-        var cleanText = System.Text.RegularExpressions.Regex.Replace(text, @"[\p{So}\p{Cs}]", "");
-
-        if (string.IsNullOrWhiteSpace(cleanText))
-            return;
-
-        Console.WriteLine($"🔊 Fenrir: {cleanText}");
+        _output.WriteLine($"🔊 Fenrir: {cleanText}");
         _synth.SpeakAsyncCancelAll();
         _synth.Speak(cleanText);
     }
@@ -62,47 +64,61 @@ public class SpeechService : ISpeechService
     /// </summary>
     public void ListVoices()
     {
-        Console.WriteLine("Доступные голоса:");
-        foreach (var voice in _synth.GetInstalledVoices())
+        _output.WriteLine("Доступные голоса:");
+
+        foreach (SpeechVoiceInfo voice in _synth.GetInstalledVoices())
         {
-            var info = voice.VoiceInfo;
-            Console.WriteLine($"  - {info.Name} ({info.Culture}, {info.Gender}, {info.Age})");
+            _output.WriteLine(
+                $"  - {voice.Name} ({voice.CultureName}, {voice.Gender}, {voice.Age})");
         }
+    }
+
+    private static string? PrepareText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        // Убираем эмодзи, они не проговариваются
+        string cleanText = Regex.Replace(text, @"[\p{So}\p{Cs}]", "");
+
+        return string.IsNullOrWhiteSpace(cleanText) ? null : cleanText;
     }
 
     private void ConfigureVoice()
     {
         if (!string.IsNullOrWhiteSpace(_config.Voice))
         {
-            InstalledVoice? configured = _synth.GetInstalledVoices()
-                .FirstOrDefault(voice => voice.VoiceInfo.Name.Equals(
+            SpeechVoiceInfo? configured = _synth.GetInstalledVoices()
+                .FirstOrDefault(voice => voice.Name.Equals(
                     _config.Voice,
                     StringComparison.OrdinalIgnoreCase));
 
             if (configured is not null)
             {
-                _synth.SelectVoice(configured.VoiceInfo.Name);
-                Console.WriteLine($"🎤 Выбран голос: {configured.VoiceInfo.Name}");
+                _synth.SelectVoice(configured.Name);
+                _output.WriteLine($"🎤 Выбран голос: {configured.Name}");
                 return;
             }
 
-            Console.WriteLine(
+            _output.WriteLine(
                 $"⚠️ Голос «{_config.Voice}» не найден. Ищу русский голос.");
         }
 
         // Ищем русский голос
-        var russianVoice = _synth.GetInstalledVoices()
-            .FirstOrDefault(v => v.VoiceInfo.Culture.Name.StartsWith("ru"));
+        SpeechVoiceInfo? russianVoice = _synth.GetInstalledVoices()
+            .FirstOrDefault(voice => voice.CultureName.StartsWith(
+                "ru",
+                StringComparison.OrdinalIgnoreCase));
 
-        if (russianVoice != null)
+        if (russianVoice is not null)
         {
-            _synth.SelectVoice(russianVoice.VoiceInfo.Name);
-            Console.WriteLine($"🎤 Выбран голос: {russianVoice.VoiceInfo.Name}");
+            _synth.SelectVoice(russianVoice.Name);
+            _output.WriteLine($"🎤 Выбран голос: {russianVoice.Name}");
         }
         else
         {
-            Console.WriteLine("⚠️ Русский голос не найден. Используется голос по умолчанию.");
-            Console.WriteLine("   Установите русский языковой пакет TTS в Windows.");
+            _output.WriteLine("⚠️ Русский голос не найден. Используется голос по умолчанию.");
+            _output.WriteLine("   Установите русский языковой пакет TTS в Windows.");
         }
     }
 }
