@@ -31,7 +31,15 @@ public class CalculatorSkill : ISkill
         try
         {
             var dataTable = new DataTable();
-            var result = dataTable.Compute(expression, null);
+            object? result = dataTable.Compute(expression, null);
+
+            // DataTable возвращает Infinity/NaN вместо исключения при делении на ноль.
+            if (result is double number &&
+                (double.IsNaN(number) || double.IsInfinity(number)))
+            {
+                return Task.FromResult(CommandResult.Fail("На ноль делить нельзя."));
+            }
+
             return Task.FromResult(CommandResult.Ok($"{expression} = {result}"));
         }
         catch (Exception ex)
@@ -45,10 +53,11 @@ public class CalculatorSkill : ISkill
     {
         expression = string.Empty;
 
-        string prepared = ReplaceNumberWords(command);
-        var match = Regex.Match(prepared, @"\d[\d\s+\-*\/\.\(\)]*");
+        // Схлопываем пробелы, чтобы «умножить на семь» не оставляло «*   7».
+        string prepared = Regex.Replace(ReplaceNumberWords(command), @"\s+", " ");
+        var match = Regex.Match(prepared, @"[\(\d][\d\s+\-*\/\.\(\)]*");
 
-        if (!match.Success || string.IsNullOrWhiteSpace(match.Value))
+        if (!match.Success || !match.Value.Any(char.IsDigit))
             return false;
 
         expression = match.Value.Trim();
@@ -80,6 +89,18 @@ public class CalculatorSkill : ISkill
         text = Regex.Replace(text, @"\bвосемь\b", "8", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"\bдевять\b", "9", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"\bдесять\b", "10", RegexOptions.IgnoreCase);
+
+        // Сотни и тысяча
+        text = Regex.Replace(text, @"\bсто\b", "100", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\bдвести\b", "200", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\bтриста\b", "300", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\bчетыреста\b", "400", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\bпятьсот\b", "500", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\bшестьсот\b", "600", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\bсемьсот\b", "700", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\bвосемьсот\b", "800", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\bдевятьсот\b", "900", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\bтысяча\b", "1000", RegexOptions.IgnoreCase);
 
         // Поддержка "плюс", "минус", "умножить", "разделить"
         text = Regex.Replace(text, @"\bплюс\b", "+", RegexOptions.IgnoreCase);

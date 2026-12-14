@@ -1,18 +1,21 @@
-﻿using System.Diagnostics;
-using System.Runtime.InteropServices;
-using Fenrir.Core.Configuration;
+﻿using Fenrir.Core.Configuration;
 using Fenrir.Core.Models;
 using Fenrir.Core.Routing;
+using Fenrir.Core.Services;
 
 namespace Fenrir.Core.Skills;
 
 public class SystemSkill : ISkill
 {
     private readonly SystemControlConfig _config;
+    private readonly ISystemActions _system;
 
-    public SystemSkill(SystemControlConfig? config = null)
+    public SystemSkill(
+        SystemControlConfig? config = null,
+        ISystemActions? system = null)
     {
         _config = config ?? new SystemControlConfig();
+        _system = system ?? new WindowsSystemActions();
     }
 
     private enum SystemAction
@@ -102,8 +105,8 @@ public class SystemSkill : ISkill
 
         return action.Value switch
         {
-            SystemAction.Shutdown => Shutdown("/s", "Выключаю компьютер..."),
-            SystemAction.Restart => Shutdown("/r", "Перезагружаю компьютер..."),
+            SystemAction.Shutdown => Shutdown(),
+            SystemAction.Restart => Restart(),
             SystemAction.CancelShutdown => CancelScheduledShutdown(),
             SystemAction.Sleep => Hibernate(),
             SystemAction.Lock => LockWorkstation(),
@@ -264,14 +267,7 @@ public class SystemSkill : ISkill
     {
         try
         {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "taskmgr.exe",
-                UseShellExecute = true,
-                Verb = "runas"
-            };
-
-            Process.Start(startInfo);
+            _system.OpenTaskManager();
             return Task.FromResult(CommandResult.Ok("Открываю диспетчер задач."));
         }
         catch (System.ComponentModel.Win32Exception)
@@ -285,12 +281,23 @@ public class SystemSkill : ISkill
         }
     }
 
-    private Task<CommandResult> Shutdown(string flag, string message)
+    private Task<CommandResult> Shutdown()
+        => SchedulePowerAction("Выключаю компьютер...", restart: false);
+
+    private Task<CommandResult> Restart()
+        => SchedulePowerAction("Перезагружаю компьютер...", restart: true);
+
+    private Task<CommandResult> SchedulePowerAction(string message, bool restart)
     {
         try
         {
             int seconds = Math.Clamp(_config.ShutdownDelaySeconds, 0, 600);
-            Process.Start("shutdown", $"{flag} /t {seconds}"); // задержка, чтобы успеть отменить
+
+            if (restart)
+                _system.Restart(seconds);
+            else
+                _system.Shutdown(seconds);
+
             string delay = seconds <= 0 ? "сразу" : $"через {seconds} с";
 
             return Task.FromResult(CommandResult.Ok(
@@ -306,7 +313,7 @@ public class SystemSkill : ISkill
     {
         try
         {
-            Process.Start("shutdown", "/a");
+            _system.CancelShutdown();
             return Task.FromResult(CommandResult.Ok("Отменил запланированное выключение."));
         }
         catch (Exception ex)
@@ -319,7 +326,7 @@ public class SystemSkill : ISkill
     {
         try
         {
-            Process.Start("shutdown", "/h");
+            _system.Hibernate();
             return Task.FromResult(CommandResult.Ok("Перевожу компьютер в спящий режим..."));
         }
         catch (Exception ex)
@@ -332,11 +339,9 @@ public class SystemSkill : ISkill
     {
         try
         {
-            bool locked = LockWorkStationNative();
-            if (locked)
-                return Task.FromResult(CommandResult.Ok("Экран заблокирован."));
-
-            return Task.FromResult(CommandResult.Fail("Не удалось заблокировать экран."));
+            return Task.FromResult(_system.LockWorkstation()
+                ? CommandResult.Ok("Экран заблокирован.")
+                : CommandResult.Fail("Не удалось заблокировать экран."));
         }
         catch (Exception ex)
         {
@@ -349,28 +354,20 @@ public class SystemSkill : ISkill
         try
         {
             // Одно нажатие мультимедийной клавиши — примерно 2% громкости.
+            int step = Math.Clamp(_config.VolumeStepPercent, 2, 100);
             int presses = Math.Max(
                 1,
-                (int)Math.Round(
-                    _config.VolumeStepPercent / 2.0,
-                    MidpointRounding.AwayFromZero));
+                (int)Math.Round(step / 2.0, MidpointRounding.AwayFromZero));
 
-            byte keyCode = (byte)(up ? 0xAF : 0xAE); // VK_VOLUME_UP / VK_VOLUME_DOWN
+            _system.PressVolumeKey(up ? VolumeKey.Up : VolumeKey.Down, presses);
+
             string direction = up ? "громче" : "тише";
-
-            for (int i = 0; i < presses; i++)
-            {
-                keybd_event(keyCode, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
-                Thread.Sleep(50);
-                keybd_event(keyCode, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
-                Thread.Sleep(50);
-            }
-
             return Task.FromResult(CommandResult.Ok($"Сделал {direction}."));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(CommandResult.Fail($"Не удалось изменить громкость: {ex.Message}"));
+            return Task.FromResult(CommandResult.Fail(
+                $"Не удалось изменить громкость: {ex.Message}"));
         }
     }
 
@@ -378,25 +375,15 @@ public class SystemSkill : ISkill
     {
         try
         {
-            keybd_event(0xAD, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
-            Thread.Sleep(50);
-            keybd_event(0xAD, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
+            _system.PressVolumeKey(VolumeKey.Mute, 1);
 
             string state = mute ? "выключен" : "включен";
             return Task.FromResult(CommandResult.Ok($"Звук {state}."));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(CommandResult.Fail($"Не удалось переключить звук: {ex.Message}"));
+            return Task.FromResult(CommandResult.Fail(
+                $"Не удалось переключить звук: {ex.Message}"));
         }
     }
-
-    [DllImport("user32.dll")]
-    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-
-    private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
-    private const uint KEYEVENTF_KEYUP = 0x0002;
-
-    [DllImport("user32.dll", EntryPoint = "LockWorkStation")]
-    private static extern bool LockWorkStationNative();
 }
