@@ -6,6 +6,15 @@ namespace Fenrir.Core.Skills;
 
 public class TimeSkill : ISkill
 {
+    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
+
+    private readonly TimeProvider _time;
+
+    public TimeSkill(TimeProvider? time = null)
+    {
+        _time = time ?? TimeProvider.System;
+    }
+
     public string Name => "time";
 
     public string Description => "Время и дата";
@@ -26,7 +35,7 @@ public class TimeSkill : ISkill
 
     public Task<CommandResult> ExecuteAsync(string command)
     {
-        var now = DateTime.Now;
+        DateTime now = _time.GetLocalNow().DateTime;
         var tokens = TextNormalizer.Tokenize(command);
 
         if (TokenMatcher.ContainsAny(
@@ -35,7 +44,7 @@ public class TimeSkill : ISkill
                 "день", "дня", "дню", "днем", "дне",
                 "недел*"))
         {
-            string dateStr = now.ToString("D", CultureInfo.GetCultureInfo("ru-RU"));
+            string dateStr = now.ToString("D", Russian);
             return Task.FromResult(CommandResult.Ok($"Сегодня {dateStr}"));
         }
 
@@ -46,6 +55,8 @@ public class TimeSkill : ISkill
         }
 
         // По умолчанию показываем и дату, и время.
-        return Task.FromResult(CommandResult.Ok($"{now:HH:mm}, {now:D}"));
+        string longDate = now.ToString("D", Russian);
+        return Task.FromResult(CommandResult.Ok(
+            $"{now:HH:mm}, {longDate}"));
     }
 }

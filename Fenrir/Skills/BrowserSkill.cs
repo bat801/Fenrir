@@ -1,11 +1,18 @@
-﻿using System.Diagnostics;
-using Fenrir.Core.Models;
+﻿using Fenrir.Core.Models;
 using Fenrir.Core.Routing;
+using Fenrir.Core.Services;
 
 namespace Fenrir.Core.Skills;
 
 public class BrowserSkill : ISkill
 {
+    private readonly IUrlLauncher _launcher;
+
+    public BrowserSkill(IUrlLauncher? launcher = null)
+    {
+        _launcher = launcher ?? new ShellUrlLauncher();
+    }
+
     public string Name => "browser";
 
     public string Description => "Открытие браузера";
@@ -32,12 +39,7 @@ public class BrowserSkill : ISkill
 
         try
         {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true
-            });
-
+            _launcher.Open(url);
             return Task.FromResult(CommandResult.Ok($"Открываю {url}"));
         }
         catch (Exception ex)
